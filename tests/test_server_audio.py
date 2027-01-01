@@ -4,7 +4,7 @@ import wave
 import numpy as np
 import pytest
 
-from qwen3_tts_server.audio import (
+from faster_qwen3_tts.server.audio import (
     _wsola,
     apply_speed,
     pcm16_to_wav_bytes,

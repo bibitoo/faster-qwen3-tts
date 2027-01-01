@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from qwen3_tts_server.voices import (
+from faster_qwen3_tts.server.voices import (
     BuiltinVoiceError,
     VoiceRecord,
     VoiceStore,

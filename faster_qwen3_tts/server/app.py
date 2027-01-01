@@ -44,7 +44,7 @@ from .voices import (
     safe_voice_name,
 )
 
-logger = logging.getLogger("qwen3_tts_server")
+logger = logging.getLogger("faster_qwen3_tts.server")
 
 _WEB_HTML = Path(__file__).resolve().parent / "web" / "tts-console.html"
 _STREAM_END = object()

@@ -1,6 +1,6 @@
 import pytest
 
-from qwen3_tts_server.languages import (
+from faster_qwen3_tts.server.languages import (
     UnsupportedLanguageError,
     detect_prompt_lang,
     detect_qwen_language,

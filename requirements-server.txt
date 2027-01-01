@@ -1,12 +1,10 @@
-# HTTP service layer (no PyTorch / model dependencies).
-# The model runtime comes from faster-qwen3-tts (see below).
+# HTTP service layer (fastapi_qwen3_tts.server) - no torch needed here.
+# The inference backend is this repo itself (faster_qwen3_tts), whose runtime
+# dependencies (torch / qwen-tts-hf / ggml runtime) are declared in pyproject.toml:
+#   pip install -e .            # torch backend: NVIDIA/AMD GPU + torch>=2.5.1
+#   pip install -e ".[ggml]"    # ggml backend: CUDA / Metal via qwentts.cpp
 fastapi>=0.110
 uvicorn>=0.29
 python-multipart>=0.0.9
 numpy>=1.24
 soundfile>=0.12
-
-# Model runtime backend (faster-qwen3-tts). Install in a GPU environment:
-#   pip install faster-qwen3-tts          # torch backend: CUDA GPU + torch>=2.5.1
-#   pip install "faster-qwen3-tts[ggml]"  # ggml backend: CUDA / Metal via qwentts.cpp
-# faster-qwen3-tts>=0.5.4

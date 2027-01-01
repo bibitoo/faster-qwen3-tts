@@ -3,13 +3,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from qwen3_tts_server.engine import (
+from faster_qwen3_tts.server.engine import (
     EngineError,
     InvalidReferenceError,
-    QwenTTSEngine,
+    FasterQwenTTSEngine,
     preset_voice_records,
 )
-from qwen3_tts_server.voices import VoiceStore, safe_voice_name
+from faster_qwen3_tts.server.voices import VoiceStore, safe_voice_name
 from tests.fakes import make_wav_bytes
 
 
@@ -157,7 +157,7 @@ def _voice_in_store(tmp_path, name="alice", prompt_text="你好。", xvo=False):
 
 def test_base_engine_detection_capabilities_and_prompt_building(tmp_path):
     wrapper = FakeQwenWrapper(model_type="base")
-    engine = QwenTTSEngine.from_loaded("fake/base", wrapper)
+    engine = FasterQwenTTSEngine.from_loaded("fake/base", wrapper)
     assert engine.model_type == "base"
     assert engine.model_name == "fake/base"
     assert engine.sample_rate == 24000
@@ -215,7 +215,7 @@ def test_base_engine_detection_capabilities_and_prompt_building(tmp_path):
 
 def test_base_synthesis_caches_prompt_and_rebuilds_after_invalidate_or_overwrite(tmp_path):
     wrapper = FakeQwenWrapper(model_type="base")
-    engine = QwenTTSEngine.from_loaded("fake/base", wrapper)
+    engine = FasterQwenTTSEngine.from_loaded("fake/base", wrapper)
     store, rec = _voice_in_store(tmp_path, "alice", "你好。", False)
 
     # first synthesis builds and caches the prompt
@@ -266,7 +266,7 @@ def test_base_synthesis_caches_prompt_and_rebuilds_after_invalidate_or_overwrite
 
 def test_base_synthesis_errors_are_wrapped_and_empty_text_is_noop(tmp_path):
     wrapper = FakeQwenWrapper(model_type="base")
-    engine = QwenTTSEngine.from_loaded("fake/base", wrapper)
+    engine = FasterQwenTTSEngine.from_loaded("fake/base", wrapper)
     _store, rec = _voice_in_store(tmp_path)
 
     assert list(engine.synthesize("   ", rec, "Chinese")) == []
@@ -290,7 +290,7 @@ def test_custom_voice_engine_presets_instruct_and_06b_behavior():
         size="1b7",
         supported_speakers=["sohee", "aiden", "vivian"],
     )
-    engine = QwenTTSEngine.from_loaded("fake/custom", wrapper, model_type="custom_voice")
+    engine = FasterQwenTTSEngine.from_loaded("fake/custom", wrapper, model_type="custom_voice")
     assert engine.model_type == "custom_voice"
     assert engine.can_clone is False
     assert engine.supports_instruct is True
@@ -319,7 +319,7 @@ def test_custom_voice_engine_presets_instruct_and_06b_behavior():
 
     # 0.6B CustomVoice has no instruction control: drop instruct entirely
     wrapper06 = FakeQwenWrapper(model_type="custom_voice", size="0b6", supported_speakers=["vivian"])
-    engine06 = QwenTTSEngine.from_loaded("fake/custom-0.6b", wrapper06)
+    engine06 = FasterQwenTTSEngine.from_loaded("fake/custom-0.6b", wrapper06)
     assert engine06.model_type == "custom_voice"
     assert engine06.supports_instruct is False
     assert engine06.capabilities()["instruct"] is False
@@ -327,7 +327,7 @@ def test_custom_voice_engine_presets_instruct_and_06b_behavior():
     assert wrapper06.custom_calls[-1]["instruct"] is None
 
     wrapper_no_list = FakeQwenWrapper(model_type="custom_voice", speakers=["Ryan", "Vivian"])
-    engine_no_list = QwenTTSEngine.from_loaded("fake/custom2", wrapper_no_list)
+    engine_no_list = FasterQwenTTSEngine.from_loaded("fake/custom2", wrapper_no_list)
     # get_supported_speakers() -> None so config.talker_config.spk_id is used
     # (real checkpoints key spk_id by lowercase speaker name)
     assert [v.id for v in engine_no_list.preset_voices] == ["Vivian", "Ryan"]
@@ -335,7 +335,7 @@ def test_custom_voice_engine_presets_instruct_and_06b_behavior():
 
 def test_voice_design_engine_requires_instruction_and_passes_it():
     wrapper = FakeQwenWrapper(model_type="voice_design")
-    engine = QwenTTSEngine.from_loaded("fake/design", wrapper, model_type="voice_design")
+    engine = FasterQwenTTSEngine.from_loaded("fake/design", wrapper, model_type="voice_design")
     assert engine.model_type == "voice_design"
     assert engine.can_clone is False
     assert engine.preset_voices == []
@@ -361,9 +361,9 @@ def test_ggml_backend_detection_prompt_and_synthesis(tmp_path):
     # base GGML wrapper exposes no speakers and no checkpoint type: explicit type needed
     wrapper = FakeGGMLWrapper(speakers=[])
     with pytest.raises(EngineError):
-        QwenTTSEngine.from_loaded("fake/ggml", wrapper)
+        FasterQwenTTSEngine.from_loaded("fake/ggml", wrapper)
 
-    engine = QwenTTSEngine.from_loaded("fake/ggml", wrapper, model_type="base")
+    engine = FasterQwenTTSEngine.from_loaded("fake/ggml", wrapper, model_type="base")
     assert engine.backend == "ggml"
     assert engine.model_type == "base"
     assert engine.sample_rate == 24000
@@ -382,7 +382,7 @@ def test_ggml_backend_detection_prompt_and_synthesis(tmp_path):
 
     # custom_voice is inferred from the speaker registry
     custom_wrapper = FakeGGMLWrapper(speakers=["Vivian", "Ryan"])
-    custom_engine = QwenTTSEngine.from_loaded("fake/ggml-custom", custom_wrapper)
+    custom_engine = FasterQwenTTSEngine.from_loaded("fake/ggml-custom", custom_wrapper)
     assert custom_engine.model_type == "custom_voice"
     assert [v.id for v in custom_engine.preset_voices] == ["Vivian", "Ryan"]
 
@@ -393,40 +393,40 @@ def test_ggml_backend_detection_prompt_and_synthesis(tmp_path):
 
 
 def test_backend_alias_resolution():
-    assert QwenTTSEngine._resolve_backend("torch") == "torch"
-    assert QwenTTSEngine._resolve_backend("cuda_graph") == "torch"
-    assert QwenTTSEngine._resolve_backend("ggml") == "ggml"
-    assert QwenTTSEngine._resolve_backend("qwentts") == "ggml"
+    assert FasterQwenTTSEngine._resolve_backend("torch") == "torch"
+    assert FasterQwenTTSEngine._resolve_backend("cuda_graph") == "torch"
+    assert FasterQwenTTSEngine._resolve_backend("ggml") == "ggml"
+    assert FasterQwenTTSEngine._resolve_backend("qwentts") == "ggml"
     with pytest.raises(EngineError):
-        QwenTTSEngine._resolve_backend("bogus")
+        FasterQwenTTSEngine._resolve_backend("bogus")
 
 
 def test_from_loaded_type_validation_and_fallbacks():
     base_wrapper = FakeQwenWrapper(model_type="base")
     with pytest.raises(EngineError):
-        QwenTTSEngine.from_loaded("m", base_wrapper, model_type="custom_voice")
+        FasterQwenTTSEngine.from_loaded("m", base_wrapper, model_type="custom_voice")
     with pytest.raises(EngineError):
-        QwenTTSEngine.from_loaded("m", base_wrapper, model_type="bogus")
+        FasterQwenTTSEngine.from_loaded("m", base_wrapper, model_type="bogus")
 
     # unknown/absent tts_model_type: explicit type is trusted
     unknown_wrapper = FakeQwenWrapper(model_type="something_else", supported_speakers=["Serena"])
     with pytest.raises(EngineError):
-        QwenTTSEngine.from_loaded("m", unknown_wrapper, model_type="auto")
-    engine = QwenTTSEngine.from_loaded("m", unknown_wrapper, model_type="custom_voice")
+        FasterQwenTTSEngine.from_loaded("m", unknown_wrapper, model_type="auto")
+    engine = FasterQwenTTSEngine.from_loaded("m", unknown_wrapper, model_type="custom_voice")
     assert engine.model_type == "custom_voice" and [v.id for v in engine.preset_voices] == ["Serena"]
 
     # sample rate: direct attribute first, tokenizer getter as fallback
-    assert QwenTTSEngine.from_loaded("m", base_wrapper).sample_rate == 24000
+    assert FasterQwenTTSEngine.from_loaded("m", base_wrapper).sample_rate == 24000
     sr_wrapper = FakeQwenWrapper(model_type="base", sr=22050)
-    assert QwenTTSEngine.from_loaded("m", sr_wrapper).sample_rate == 22050
+    assert FasterQwenTTSEngine.from_loaded("m", sr_wrapper).sample_rate == 22050
     fallback_wrapper = FakeQwenWrapper(model_type="base", sr=16000, expose_sample_rate=False)
-    assert QwenTTSEngine.from_loaded("m", fallback_wrapper).sample_rate == 16000
+    assert FasterQwenTTSEngine.from_loaded("m", fallback_wrapper).sample_rate == 16000
     # a failing tokenizer getter falls back to 24000
     failing_wrapper = FakeQwenWrapper(model_type="base", sr=16000, fail_sr=True, expose_sample_rate=False)
-    assert QwenTTSEngine.from_loaded("m", failing_wrapper).sample_rate == 24000
+    assert FasterQwenTTSEngine.from_loaded("m", failing_wrapper).sample_rate == 24000
 
     # close drops cached prompts and releases the wrapper
-    engine = QwenTTSEngine.from_loaded("m", base_wrapper)
+    engine = FasterQwenTTSEngine.from_loaded("m", base_wrapper)
     engine.close()
     assert engine._tts is None
 
@@ -440,10 +440,10 @@ def test_engine_warmup_delegates_to_wrapper():
             self.prefill = prefill_len
 
     wrapper = FakeQwenWrapper(model_type="base")
-    engine = QwenTTSEngine.from_loaded("m", wrapper)
+    engine = FasterQwenTTSEngine.from_loaded("m", wrapper)
     engine.warmup()  # fake has no warmup -> ignored
     warmable = Warmable()
-    engine2 = QwenTTSEngine.from_loaded("m", warmable, model_type="base")
+    engine2 = FasterQwenTTSEngine.from_loaded("m", warmable, model_type="base")
     engine2.warmup(prefill_len=64)
     assert warmable.warmed is True and warmable.prefill == 64
 

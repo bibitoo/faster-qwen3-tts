@@ -13,10 +13,10 @@ import soundfile as sf
 import uvicorn
 from fastapi.testclient import TestClient
 
-from qwen3_tts_server.app import create_app, preload_voice_prompts
-from qwen3_tts_server.config import Settings
-from qwen3_tts_server.engine import InvalidReferenceError
-from qwen3_tts_server.voices import VoiceStore
+from faster_qwen3_tts.server.app import create_app, preload_voice_prompts
+from faster_qwen3_tts.server.config import Settings
+from faster_qwen3_tts.server.engine import InvalidReferenceError
+from faster_qwen3_tts.server.voices import VoiceStore
 from tests.fakes import FakeTTSEngine, SynthCall, make_wav_bytes
 
 

@@ -1,27 +1,30 @@
-# Qwen3-TTS 音色管理与流式语音合成服务
+# faster-qwen3-tts 语音服务（GPT-SoVITS 兼容接口）
 
-基于 [faster-qwen3-tts](https://github.com/bibitoo/faster-qwen3-tts)（Qwen3-TTS 的实时推理加速实现）的本地 HTTP 语音合成服务，接口与 [GPT-SoVITS `server.py`](repos/GPT-SoVITS/server.py) 对齐：
+在 [faster-qwen3-tts](https://github.com/bibitoo/faster-qwen3-tts)（Qwen3-TTS 的实时推理加速实现）之上开发的本地 HTTP 语音合成服务，
+接口与 [GPT-SoVITS `server.py`](https://github.com/bibitoo/GPT-SoVITS) 对齐：
 支持**音色列表 / 上传注册 / 删除**、**chunk 级真流式合成**、以及浏览器端**音色试音台**。
+
+服务代码直接位于本仓库的 `faster_qwen3_tts.server` 子包内，复用本仓库的 `FasterQwen3TTS`（torch/CUDA graph）与
+`GGMLQwen3TTS`（qwentts.cpp）推理后端，无需额外安装推理框架。
 
 ---
 
 ## 目录结构
 
 ```
-server.py                     启动入口（python server.py ...）
-qwen3_tts_server/
-  cli.py                      参数解析、模型加载、uvicorn 启动
-  config.py                   Settings（环境变量 / CLI 配置）
-  engine.py                   faster-qwen3-tts 推理封装（torch / ggml 后端；Base / CustomVoice / VoiceDesign）与克隆 prompt 缓存
-  voices.py                   音色存储（voice_samples/*.wav|txt|json，原子写入，防路径穿越）
-  audio.py                    分句、重采样、语速变换、PCM16/WAV 编解码
-  languages.py                GPT-SoVITS 风格语言码 → Qwen3-TTS 语言名映射与自动识别
-  app.py                      FastAPI 路由（兼容 GPT-SoVITS 的 /tts、/voice/*、/voices 等）
-  web/tts-console.html        浏览器试音台（/ 或 /ui）
-tests/                        100 个测试（伪引擎驱动，无需 GPU 与模型权重）
-repos/Qwen3-TTS               下载的 Qwen3-TTS 官方源码（qwen_tts 包，faster 的 torch 后端依赖它）
-repos/faster-qwen3-tts        下载的 faster-qwen3-tts 源码（推理后端）
-repos/GPT-SoVITS              下载的参考服务源码（接口参照）
+server.py                              启动入口（python server.py ...）
+faster_qwen3_tts/
+  server/
+    __init__.py
+    cli.py                             参数解析、模型加载、uvicorn 启动
+    config.py                          Settings（环境变量 / CLI 配置）
+    engine.py                          推理封装（torch / ggml 后端；Base / CustomVoice / VoiceDesign）与克隆 prompt 缓存
+    voices.py                          音色存储（voice_samples/*.wav|txt|json，原子写入，防路径穿越）
+    audio.py                           分句、重采样、语速变换、PCM16/WAV 编解码
+    languages.py                       GPT-SoVITS 风格语言码 → Qwen3-TTS 语言名映射与自动识别
+    app.py                             FastAPI 路由（兼容 GPT-SoVITS 的 /tts、/voice/*、/voices 等）
+    web/tts-console.html               浏览器试音台（/ 或 /ui）
+tests/test_server_*.py + tests/fakes.py  服务测试（100 个，伪引擎驱动，无需 GPU 与模型权重）
 ```
 
 ---
@@ -29,20 +32,19 @@ repos/GPT-SoVITS              下载的参考服务源码（接口参照）
 ## 安装
 
 ```bash
-# 1) 服务层依赖（HTTP、音频解码、测试）
+# 1) 服务层依赖（HTTP、音频、测试）
 pip install -r requirements-server.txt
 
-# 2) 推理后端 faster-qwen3-tts（按环境二选一，二选一后其会自动带上 qwen-tts-hf 依赖）
-pip install faster-qwen3-tts            # torch 后端：需要 NVIDIA（CUDA）或 AMD（ROCm）GPU，PyTorch 2.5.1+
-pip install "faster-qwen3-tts[ggml]"    # ggml 后端：CUDA / Apple Silicon Metal（qwentts.cpp 运行时）
+# 2) 推理后端（本仓库即 faster-qwen3-tts，按环境安装其运行依赖）
+pip install -e .            # torch 后端：需要 NVIDIA（CUDA）或 AMD（ROCm）GPU，PyTorch 2.5.1+
+pip install -e ".[ggml]"    # ggml 后端：CUDA / Apple Silicon Metal（qwentts.cpp 运行时）
 ```
 
 - Torch 后端用 `torch.cuda.CUDAGraph` 加速（官方宣称 6–10 倍），**必须有 CUDA/ROCm GPU**；底层通过 `qwen-tts-hf`
   提供的 `qwen_tts` 包加载模型。Blackwell（RTX 50xx）需要 CUDA 12.8 版 PyTorch；驱动较旧的机器请按 faster-qwen3-tts
   README 安装匹配的 PyTorch wheel。
 - GGML 后端在无 CUDA graph 条件（CPU、Apple Silicon 等）下可用，用 `--backend ggml` 显式选择。
-- 服务默认会把 `repos/faster-qwen3-tts`、`repos/Qwen3-TTS` 加入 `sys.path`；也可用 `--faster-src` / `--qwen-src`
-  或环境变量指定其他路径，目录不存在则使用当前环境已安装的包。
+- 在仓库 checkout 内直接 `python server.py` 无需 `pip install`（入口会把仓库根加入 `sys.path`）。
 
 模型权重默认从 Hugging Face 按需下载（`Qwen/Qwen3-TTS-12Hz-1.7B-Base` 等），可先用
 `huggingface-cli download` 下载到本地，再用 `--model <本地目录>` 加载。
@@ -64,6 +66,8 @@ python server.py --model Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign --model-type voice
 # 无 CUDA graph 条件（CPU / Apple Silicon）时使用 ggml 后端
 python server.py --backend ggml --model Qwen/Qwen3-TTS-12Hz-1.7B-Base
 ```
+
+也可以用模块方式启动：`python -m faster_qwen3_tts.server --port 9880`。
 
 启动后：
 
@@ -87,14 +91,11 @@ python server.py --backend ggml --model Qwen/Qwen3-TTS-12Hz-1.7B-Base
 | `--split-max-len` | 流式切句最大字数，越小首包越快 | `80` |
 | `--preload-voices` / `--no-preload-voices` | 启动时预提取所有参考音频的克隆 prompt | 关闭 |
 | `--warmup` / `--no-warmup` | 启动时预热后端（Torch 后端即捕获 CUDA graph） | 关闭 |
-| `--qwen-src` | Qwen3-TTS 源码目录 | `./repos/Qwen3-TTS` |
-| `--faster-src` | faster-qwen3-tts 源码目录 | `./repos/faster-qwen3-tts` |
 | `--log-level` | `debug` / `info` / `warning` / `error` | `info` |
 
 环境变量（CLI 未传参数时生效）：`QWEN_TTS_MODEL`、`QWEN_TTS_MODEL_TYPE`、`QWEN_TTS_DEVICE`、`QWEN_TTS_BACKEND`、`QWEN_TTS_DTYPE`、
 `QWEN_TTS_ATTN`、`QWEN_TTS_HOST`、`QWEN_TTS_PORT`、`QWEN_TTS_VOICE_DIR`、`QWEN_TTS_BUILTIN_VOICES`、
-`QWEN_TTS_SPLIT_MAX_LEN`、`QWEN_TTS_PRELOAD_VOICES`、`QWEN_TTS_WARMUP`、`QWEN_TTS_MAX_UPLOAD_MB`、`QWEN_TTS_MAX_API_TEXT_LENGTH`、
-`QWEN_TTS_SRC`、`QWEN_TTS_FASTER_SRC`。
+`QWEN_TTS_SPLIT_MAX_LEN`、`QWEN_TTS_PRELOAD_VOICES`、`QWEN_TTS_WARMUP`、`QWEN_TTS_MAX_UPLOAD_MB`、`QWEN_TTS_MAX_API_TEXT_LENGTH`。
 
 ---
 
@@ -207,14 +208,15 @@ python server.py --backend ggml --model Qwen/Qwen3-TTS-12Hz-1.7B-Base
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q          # 100 passed
+python -m pytest tests/test_server_api.py tests/test_server_audio.py tests/test_server_languages.py tests/test_server_engine.py tests/test_server_voices.py -q
+# 100 passed（无需 GPU / 模型权重；tests/ 下的其余 test_*.py 为库自身的上游测试，需要 torch 环境）
 ```
 
-测试通过可编程伪引擎覆盖：音色 CRUD 与持久化原子性、路径安全、流式首包在第二句完成前到达（真实 uvicorn + socket 验证）、
+服务测试通过可编程伪引擎覆盖：音色 CRUD 与持久化原子性、路径安全、流式首包在第二句完成前到达（真实 uvicorn + socket 验证）、
 流式/非流式一致性、错误返回 JSON 503、torch/ggml 两种后端的模型类型识别与生成调用、语言映射、语速与 WAV 编码等。
 
-> **未在本机验证的部分**：当前开发环境未安装 PyTorch / faster-qwen3-tts，也没有可用 GPU，因此真实模型权重加载与
-> 实际听感未在本机运行验证。首次在带 GPU 的机器上启动时，若后端接口与预期有差异，服务会给出明确的启动错误（`启动失败: ...`）。
+> **未在本机验证的部分**：当前开发环境未安装 PyTorch，也没有可用 GPU，因此真实模型权重加载与实际听感未在本机运行验证。
+> 首次在带 GPU 的机器上启动时，若后端接口与预期有差异，服务会给出明确的启动错误（`启动失败: ...`）。
 > 显存要求与后端兼容性请以 faster-qwen3-tts 官方 README 为准。
 
 ---
@@ -222,5 +224,5 @@ python -m pytest -q          # 100 passed
 ## 与 GPT-SoVITS 参考服务的兼容性
 
 - 对齐的接口：`/`、`/ui`、`/health`、`/voices`、`/voice/add`、`/voice/delete`、`/tts`、`/synthesize`，响应字段（如 `voices[].id/type/deletable`、`X-Sample-Rate`）与行为（找不到音色回退第一个、空参考文本自动 `x_vector_only`）保持一致，现有 GPT-SoVITS 前端/客户端可直接切换。
-- 差异：`/voice/add` 在 `custom_voice` / `voice_design` 模式下返回 400（模型不支持上传参考音频）；`/voice/delete` 不生成回收站文件，直接删除；Qwen3-TTS 无“情感参考音频”与“无参考音频文本”参数，`instruct` 仅对 CustomVoice/VoiceDesign 生效。
-- 相比参考服务（以及直接用官方 qwen_tts 包）的增强：推理走 faster-qwen3-tts（CUDA graph / ggml 加速），流式粒度从“句”提升到约 1 秒的 codec chunk。
+- 差异：`/voice/add` 在 `custom_voice` / `voice_design` 模式下返回 400（模型不支持上传参考音频）；`/voice/delete` 不生成回收站文件，直接删除；Qwen3-TTS 无"情感参考音频"与"无参考音频文本"参数，`instruct` 仅对 CustomVoice/VoiceDesign 生效。
+- 相比参考服务（以及直接用官方 qwen_tts 包）的增强：推理走 faster-qwen3-tts（CUDA graph / ggml 加速），流式粒度从"句"提升到约 1 秒的 codec chunk。

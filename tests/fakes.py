@@ -10,9 +10,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import soundfile as sf
 
-from qwen3_tts_server.audio import pcm16_to_wav_bytes, to_float32, to_pcm16
-from qwen3_tts_server.engine import BaseTTSEngine, InvalidReferenceError, preset_voice_records
-from qwen3_tts_server.voices import Fingerprint, VoiceRecord, file_fingerprint
+from faster_qwen3_tts.server.audio import pcm16_to_wav_bytes, to_float32, to_pcm16
+from faster_qwen3_tts.server.engine import BaseTTSEngine, InvalidReferenceError, preset_voice_records
+from faster_qwen3_tts.server.voices import Fingerprint, VoiceRecord, file_fingerprint
 
 
 @dataclass

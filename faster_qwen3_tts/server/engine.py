@@ -170,7 +170,7 @@ class BaseTTSEngine:
         return None
 
 
-class QwenTTSEngine(BaseTTSEngine):
+class FasterQwenTTSEngine(BaseTTSEngine):
     """Wraps ``faster_qwen3_tts`` behind the service's engine interface.
 
     Two runtime backends are supported via ``backend``:
@@ -281,7 +281,7 @@ class QwenTTSEngine(BaseTTSEngine):
 
     # ----------------------------------------------------------- construction
     @classmethod
-    def from_loaded(cls, model: str, tts: Any, model_type: str = "auto", backend: str = "auto") -> "QwenTTSEngine":
+    def from_loaded(cls, model: str, tts: Any, model_type: str = "auto", backend: str = "auto") -> "FasterQwenTTSEngine":
         """Build an engine around an already constructed wrapper (tests/embedding)."""
         self = cls.__new__(cls)
         self._tts = None
