@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<!-- Adapted from bibitoo/GPT-SoVITS web/tts-console.html (MIT License), modified for Qwen3-TTS. -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen3-TTS 音色试音台</title>
+<style>
+  :root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--fg:#e6e8ee;--dim:#8b93a5;--accent:#4f8cff;--ok:#38c172;--warn:#e3a008;--err:#e3342f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+  header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:15px;margin:0 12px 0 0;font-weight:600;letter-spacing:.5px}
+  input,select,textarea,button{font:inherit;color:var(--fg);background:#0f1319;border:1px solid var(--line);border-radius:7px;padding:7px 9px;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+  button{cursor:pointer;background:#1d2330;border-color:#2c3444}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.primary:disabled{opacity:.5;cursor:not-allowed}
+  button.danger{color:#ff9b95}
+  main{display:grid;grid-template-columns:340px 1fr;gap:14px;padding:14px 18px 24px}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .panel h2{font-size:13px;margin:0 0 10px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.08em}
+  .row{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+  .row>label{color:var(--dim);min-width:56px;font-size:13px}
+  .grow{flex:1;min-width:0}
+  textarea{width:100%;min-height:150px;resize:vertical;line-height:1.65}
+  .muted{color:var(--dim);font-size:12px}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12px;color:var(--dim);margin-top:10px}
+  .kv b{color:var(--fg);font-weight:500}
+  .tag{display:inline-block;padding:1px 6px;border-radius:99px;font-size:11px;border:1px solid var(--line);color:var(--dim)}
+  .tag.builtin{color:#8ec5ff;border-color:#2b4a72}
+  .tag.user{color:#8ce0b0;border-color:#2c5c42}
+  audio{width:100%;margin-top:10px}
+  .status{font-size:12px;padding:6px 0;min-height:20px}
+  .status.ok{color:var(--ok)} .status.err{color:var(--err)} .status.warn{color:var(--warn)}
+  hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+  .file{font-size:12px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Qwen3-TTS 音色试音台</h1>
+  <label class="muted">服务地址</label>
+  <input id="base" class="grow" style="max-width:300px" value="http://127.0.0.1:9880">
+  <label class="muted">模型</label>
+  <select id="model" style="width:110px"></select>
+  <button id="btnRefresh">刷新音色</button>
+  <span id="conn" class="muted"></span>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>音色</h2>
+    <div class="row">
+      <select id="voice" class="grow"></select>
+      <span id="voiceKind" class="tag"></span>
+    </div>
+    <div class="row">
+      <button id="btnPreview">试听该音色</button>
+      <button id="btnDel" class="danger">删除</button>
+    </div>
+    <div class="kv">
+      <span>采样率</span><b id="kSr">—</b>
+      <span>已加载模型</span><b id="kModels">—</b>
+      <span>模型类型</span><b id="kModelType">—</b>
+      <span>流式方式</span><b>逐句合成 · 边算边发</b>
+    </div>
+    <hr>
+    <h2>新增音色</h2>
+    <div id="addDisabled" class="muted" style="display:none;line-height:1.7">当前模型不使用参考音频音色：<b>CustomVoice</b> 直接使用内置音色，<b>VoiceDesign</b> 在右侧填写音色描述即可。</div>
+    <div id="addForm">
+      <div class="row"><label>名称</label><input id="addName" class="grow" placeholder="如 我的音色（字母数字-_）"></div>
+      <div class="row"><label>参考文本</label><input id="addText" class="grow" placeholder="参考音频里说的那句话（留空则仅提取音色向量）"></div>
+      <div class="row"><label>参考音频</label><input id="addFile" type="file" accept="audio/wav,audio/*,.wav,.flac,.ogg,.mp3" class="grow file"></div>
+      <div class="row"><button id="btnAdd" class="primary">上传并注册</button></div>
+    </div>
+    <p id="addNote" class="muted" style="margin:8px 0 0">Qwen3-TTS Base 是零样本克隆：音色 = 参考音频 + 对应文本。<br>建议 3–10 秒、单人、无背景音；<b>参考文本写对时克隆更稳</b>，留空会退化为仅音色向量模式（x_vector_only）。</p>
+  </section>
+
+  <section class="panel">
+    <h2>文本转语音</h2>
+    <textarea id="text" placeholder="输入要合成的中文文本，支持长文（服务端会按标点自动切句）">这是当前音色的试听效果，请注意语速和音调是否正常。</textarea>
+    <div class="row" style="margin-top:12px">
+      <label>语速</label>
+      <input id="speed" type="range" min="0.6" max="1.6" step="0.05" value="1" style="width:180px">
+      <span id="speedVal" class="muted">1.00×</span>
+      <label style="margin-left:12px"><input id="stream" type="checkbox" checked> 流式（stream=1）</label>
+      <span class="muted">流式=逐句合成，首句更快出声；整段=一次性输出</span>
+    </div>
+    <div class="row" id="instructRow" style="margin-top:12px;display:none">
+      <label>风格指令</label>
+      <input id="instruct" class="grow" placeholder="可选：如“用温柔、稍慢的语气说”（CustomVoice 1.7B）/ VoiceDesign 必填音色描述">
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="btnTts" class="primary">合成并播放</button>
+      <button id="btnStop">停止</button>
+      <a id="dl" class="muted" style="display:none" download="tts.wav">⬇ 下载 WAV</a>
+    </div>
+    <div id="status" class="status"></div>
+    <audio id="player" controls></audio>
+    <div class="kv">
+      <span>本次输出</span><b id="kOut">—</b>
+      <span>首块到达</span><b id="kFirst">—</b>
+      <span>耗时</span><b id="kCost">—</b>
+      <span>模式</span><b id="kMode">—</b>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const state = { voices: [], models: [], sr: 24000, caps: {}, modelType: '', abort: null, dl: null, ctx: null, nodes: [] };
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function setStatus(msg, cls = '') { const el = $('status'); el.textContent = msg; el.className = 'status ' + cls; }
+function base() { return $('base').value.trim().replace(/\/+$/, ''); }
+function model() { return $('model').value || ''; }
+function fmtBytes(n) { return n > 1048576 ? (n / 1048576).toFixed(2) + ' MB' : (n / 1024).toFixed(0) + ' KB'; }
+
+/* PCM(s16le, mono) -> WAV Blob */
+function pcmToWav(pcm, sampleRate) {
+  const dataSize = pcm.byteLength;
+  const buf = new ArrayBuffer(44 + dataSize);
+  const dv = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); dv.setUint32(4, 36 + dataSize, true); w(8, 'WAVE');
+  w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, sampleRate, true); dv.setUint32(28, sampleRate * 2, true);
+  dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  w(36, 'data'); dv.setUint32(40, dataSize, true);
+  new Uint8Array(buf, 44).set(new Uint8Array(pcm));
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+async function refresh() {
+  $('conn').textContent = '连接中…';
+  try {
+    const r = await fetch(`${base()}/voices?model=${encodeURIComponent(model())}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    state.voices = j.voices || [];
+    state.models = j.models || [];
+    state.sr = j.sampleRate || 24000;
+    state.caps = j.capabilities || {};
+    state.modelType = j.modelType || '';
+    $('model').innerHTML = state.models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('') || '<option value="">—</option>';
+    $('model').value = j.model || state.models[0] || '';
+    $('voice').innerHTML = state.voices.map(v => `<option value="${esc(v.id)}">${esc(v.id)}</option>`).join('');
+    $('kSr').textContent = state.sr + ' Hz';
+    $('kModels').textContent = state.models.join(', ') || '—';
+    $('kModelType').textContent = state.modelType || '—';
+    $('conn').textContent = '已连接';
+    updateModeUI();
+    updateKind();
+  } catch (e) {
+    $('conn').textContent = '';
+    setStatus('连不上服务：' + e.message + '（检查地址、端口 9880、服务是否在跑）', 'err');
+  }
+}
+
+function currentVoice() {
+  if (state.caps && state.caps.voiceDesign) return { id: '', type: 'design', deletable: false };
+  const id = $('voice').value || '';
+  return state.voices.find(v => v.id === id) || { id, type: 'user', deletable: true };
+}
+function updateModeUI() {
+  const caps = state.caps || {};
+  const canClone = !!caps.voiceClone;
+  const voiceDesign = !!caps.voiceDesign;
+  const showInstruct = !!caps.instruct || voiceDesign;
+  $('instructRow').style.display = showInstruct ? 'flex' : 'none';
+  $('instruct').required = voiceDesign;
+  $('instruct').placeholder = voiceDesign
+    ? '必填：用自然语言描述音色，如“低沉温和的成熟男声，语速偏慢”'
+    : '可选：如“用温柔、稍慢的语气说”（仅 1.7B CustomVoice 支持）';
+  $('addForm').style.display = canClone ? '' : 'none';
+  $('addDisabled').style.display = canClone ? 'none' : '';
+  $('addNote').style.display = canClone ? '' : 'none';
+  $('voice').disabled = voiceDesign;
+  $('btnPreview').disabled = voiceDesign && !$('instruct').value.trim();
+}
+function updateKind() {
+  const v = currentVoice();
+  const k = $('voiceKind');
+  if (state.caps && state.caps.voiceDesign) {
+    k.textContent = 'VoiceDesign';
+    k.className = 'tag user';
+    $('btnDel').disabled = true;
+    return;
+  }
+  const userMade = !!v.deletable;
+  k.textContent = userMade ? '用户上传' : '内置';
+  k.className = 'tag ' + (userMade ? 'user' : 'builtin');
+  $('btnDel').disabled = !v.deletable;
+}
+
+/* ---------- 边收边播（Web Audio 排队） ---------- */
+function stopAudio() {
+  state.nodes.forEach(n => { try { n.stop(); } catch (_) {} });
+  state.nodes = [];
+  if (state.ctx) { try { state.ctx.close(); } catch (_) {} state.ctx = null; }
+  if (state.abort) { try { state.abort.abort(); } catch (_) {} state.abort = null; }
+  const p = $('player'); try { p.pause(); p.currentTime = 0; } catch (_) {}
+}
+
+function publishDownload(pcm, sr) {
+  if (state.dl) URL.revokeObjectURL(state.dl);
+  const blob = pcmToWav(pcm, sr);
+  state.dl = URL.createObjectURL(blob);
+  const a = $('dl');
+  a.href = state.dl; a.download = `tts_${sr}Hz.wav`; a.style.display = 'inline';
+  const p = $('player'); p.src = state.dl; p.load();
+  return { seconds: pcm.byteLength / 2 / sr, bytes: pcm.byteLength };
+}
+
+async function run(text, voice, { speed = 1, stream = true } = {}) {
+  stopAudio();
+  const fd = new FormData();
+  fd.append('tts_text', text);
+  fd.append('voice', voice || '');
+  fd.append('stream', stream ? '1' : '0');
+  fd.append('speed', String(speed));
+  const instruction = ($('instruct').value || '').trim();
+  if (instruction) fd.append('instruct', instruction);
+  if (model()) fd.append('model', model());
+
+  const ctl = new AbortController(); state.abort = ctl;
+  const t0 = performance.now();
+  const r = await fetch(`${base()}/tts`, { method: 'POST', body: fd, signal: ctl.signal });
+  if (!r.ok) {
+    let detail = 'HTTP ' + r.status;
+    try { const j = await r.json(); detail = j.detail || j.error || detail; } catch (_) {}
+    throw new Error(detail);
+  }
+  const headerSr = parseInt(r.headers.get('X-Sample-Rate') || '0', 10);
+  const sr = headerSr || state.sr;
+
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  state.ctx = ctx;
+  if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (_) {} }
+  let next = ctx.currentTime + 0.08;
+
+  const reader = r.body.getReader();
+  const parts = [];
+  let total = 0, firstMs = null, carry = new Uint8Array(0);
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (firstMs === null) firstMs = performance.now() - t0;
+
+    const merged = new Uint8Array(carry.length + value.length);
+    merged.set(carry); merged.set(value, carry.length);
+    const even = merged.length - (merged.length % 2);   // 对齐到 16bit 样本
+    const chunk = merged.slice(0, even);
+    carry = merged.slice(even);
+    if (!chunk.length) continue;
+    parts.push(chunk); total += even;
+
+    const i16 = new Int16Array(chunk.buffer, chunk.byteOffset, chunk.length / 2);
+    const f32 = new Float32Array(i16.length);
+    for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+    const buf = ctx.createBuffer(1, f32.length, sr);
+    buf.copyToChannel(f32, 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf; src.connect(ctx.destination);
+    const at = Math.max(ctx.currentTime + 0.02, next);
+    src.start(at);
+    next = at + buf.duration;
+    state.nodes.push(src);
+  }
+
+  const all = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) { all.set(p, off); off += p.length; }
+
+  return { pcm: all.buffer, sr, firstMs: firstMs === null ? 0 : firstMs, totalMs: performance.now() - t0 };
+}
+
+function report(audio, info, label) {
+  $('kOut').textContent = `${info.seconds.toFixed(2)}s @${audio.sr}Hz · ${fmtBytes(info.bytes)}`;
+  $('kCost').textContent = (audio.totalMs / 1000).toFixed(2) + ' s';
+  $('kFirst').textContent = (audio.firstMs / 1000).toFixed(2) + ' s';
+  $('kMode').textContent = label;
+}
+
+async function synth() {
+  const text = $('text').value.trim();
+  if (!text) { setStatus('请输入文本', 'warn'); return; }
+  if (state.caps.voiceDesign && !$('instruct').value.trim()) { setStatus('VoiceDesign 模型请先填写风格指令（音色描述）', 'warn'); return; }
+  const btn = $('btnTts'); btn.disabled = true;
+  const stream = $('stream').checked;
+  setStatus(stream ? '流式合成中（首句到了就开始播）…' : '整段合成中（全部算完才播）…');
+  try {
+    const audio = await run(text, $('voice').value, { speed: parseFloat($('speed').value), stream });
+    const info = publishDownload(audio.pcm, audio.sr);
+    report(audio, info, stream ? '流式' : '整段');
+    setStatus('完成', 'ok');
+  } catch (e) {
+    setStatus('失败：' + (e.name === 'AbortError' ? '已取消' : e.message), e.name === 'AbortError' ? 'warn' : 'err');
+  } finally { btn.disabled = false; state.abort = null; }
+}
+
+$('btnRefresh').onclick = refresh;
+$('model').onchange = refresh;
+$('voice').onchange = updateKind;
+$('speed').oninput = e => $('speedVal').textContent = (+e.target.value).toFixed(2) + '×';
+$('instruct').oninput = () => { if (state.caps.voiceDesign) $('btnPreview').disabled = !$('instruct').value.trim(); };
+$('btnTts').onclick = synth;
+$('btnStop').onclick = () => { stopAudio(); setStatus('已停止', 'warn'); };
+
+$('btnPreview').onclick = async () => {
+  const stream = $('stream').checked;
+  if (state.caps.voiceDesign && !$('instruct').value.trim()) { setStatus('VoiceDesign 模型请先填写风格指令（音色描述）', 'warn'); return; }
+  setStatus('试听合成中…');
+  try {
+    const audio = await run('这是当前音色的试听效果，请注意语气和发音是否自然。', $('voice').value, { speed: 1, stream });
+    const info = publishDownload(audio.pcm, audio.sr);
+    report(audio, info, stream ? '试听·流式' : '试听·整段');
+    setStatus('试听完成', 'ok');
+  } catch (e) {
+    setStatus('试听失败：' + (e.name === 'AbortError' ? '已取消' : e.message), e.name === 'AbortError' ? 'warn' : 'err');
+  } finally { state.abort = null; }
+};
+
+$('btnAdd').onclick = async () => {
+  if (!state.caps.voiceClone) { setStatus('当前模型不支持上传参考音频注册音色', 'warn'); return; }
+  const name = $('addName').value.trim(), prompt = $('addText').value.trim(), f = $('addFile').files[0];
+  if (!name) { setStatus('请填音色名称', 'warn'); return; }
+  if (!f) { setStatus('请选择参考音频文件', 'warn'); return; }
+  const fd = new FormData();
+  fd.append('name', name); fd.append('prompt_text', prompt); fd.append('prompt_wav', f);
+  if (model()) fd.append('model', model());
+  setStatus('上传并提取音色特征中…');
+  try {
+    const r = await fetch(`${base()}/voice/add`, { method: 'POST', body: fd });
+    let j = {};
+    try { j = await r.json(); } catch (_) {}
+    if (!r.ok || j.ok === false) throw new Error(j.detail || j.error || ('HTTP ' + r.status));
+    setStatus(`已注册音色 ${j.id}（模型 ${j.model}）`, 'ok');
+    await refresh();
+    $('voice').value = j.id; updateKind();
+  } catch (e) { setStatus('上传失败：' + e.message, 'err'); }
+};
+
+$('btnDel').onclick = async () => {
+  const v = currentVoice();
+  if (!v.deletable) { setStatus('内置音色不能删除', 'warn'); return; }
+  if (!confirm(`删除音色「${v.id}」？参考音频也会一并删除。`)) return;
+  const fd = new FormData(); fd.append('name', v.id);
+  if (model()) fd.append('model', model());
+  setStatus('删除中…');
+  try {
+    const r = await fetch(`${base()}/voice/delete`, { method: 'POST', body: fd });
+    const j = await r.json();
+    if (!r.ok || j.ok === false) throw new Error(j.detail || j.error || ('HTTP ' + r.status));
+    setStatus(`已删除 ${v.id}`, 'ok');
+    await refresh();
+  } catch (e) { setStatus('删除失败：' + e.message, 'err'); }
+};
+
+// 从服务端直接打开（http/https，即 "/" 入口）时用同源地址；
+// 本地 file:// 打开时保留输入框里的默认地址。
+if (location.protocol === 'http:' || location.protocol === 'https:') {
+  $('base').value = location.origin;
+}
+refresh();
+</script>
+</body>
+</html>
